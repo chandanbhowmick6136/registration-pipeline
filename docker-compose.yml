@@ -1,0 +1,33 @@
+version: "3.8"
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: tfg_backend
+    ports:
+      - "8000:8000"
+    environment:
+      # Connect to Ollama running locally on the host machine
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_MODEL=qwen2.5vl:7b
+      - OLLAMA_NUM_CTX=4096
+    volumes:
+      # Mount cache database to persist API responses across restarts
+      - ./backend/pincode_cache.db:/app/pincode_cache.db
+    extra_hosts:
+      # Map host.docker.internal to host machine gateway IP
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: tfg_frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped

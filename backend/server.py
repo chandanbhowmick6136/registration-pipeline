@@ -1,0 +1,120 @@
+import os
+import shutil
+import tempfile
+import asyncio
+import io
+import csv
+import logging
+from typing import Optional
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+
+import config
+import exporter
+import main
+from models import ProcessedRecord
+import ollama
+
+# Set up server-specific logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%H:%M:%S"
+)
+logger = logging.getLogger("server")
+
+app = FastAPI(
+    title="TGF Scanned Registration Form Processor API",
+    description="Backend API serving the Ollama visual OCR and postal validation pipeline"
+)
+
+# Enable CORS for local React development
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Adjust for production if needed
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Semaphore to control concurrency and protect local resources
+sem = asyncio.Semaphore(1)
+
+def record_to_csv_string(record: ProcessedRecord) -> str:
+    """Helper to convert a single ProcessedRecord to a flattened CSV string."""
+    flat_row = exporter.flatten_record(record)
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=list(flat_row.keys()))
+    writer.writeheader()
+    writer.writerow(flat_row)
+    return output.getvalue()
+
+@app.post("/api/process")
+async def process_form(
+    file: UploadFile = File(...),
+    format: str = Form("json"),
+    model: str = Form(config.OLLAMA_MODEL)
+):
+    """
+    Uploads a form image or PDF, executes the visual pipeline, 
+    and returns a JSON structure or a downloadable CSV stream.
+    """
+    ext = os.path.splitext(file.filename.lower())[1]
+    if ext not in config.SUPPORTED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file format '{ext}'. Supported formats: {list(config.SUPPORTED_EXTENSIONS)}"
+        )
+
+    # 1. Save uploaded file to a temporary file
+    temp_dir = tempfile.gettempdir()
+    temp_path = os.path.join(temp_dir, f"upload_{file.filename}")
+    
+    try:
+        with open(temp_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+            
+        logger.info(f"Received file: {file.filename}, processing using model: {model}...")
+        
+        # 2. Process using the pipeline
+        record = await main.process_single_file(temp_path, sem, model)
+        
+        # 3. Clean up the temp file
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+            
+        # 4. Handle serialization format
+        if format.lower() == "csv":
+            csv_str = record_to_csv_string(record)
+            return StreamingResponse(
+                io.StringIO(csv_str),
+                media_type="text/csv",
+                headers={"Content-Disposition": f"attachment; filename=processed_record.csv"}
+            )
+        else:
+            return record.model_dump()
+            
+    except Exception as e:
+        # Cleanup on error
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+        logger.error(f"Error handling request: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/models")
+async def list_models():
+    """Returns a list of local Ollama models installed on the system."""
+    try:
+        # Use local client list API
+        models_data = ollama.list()
+        models_list = [m.model for m in models_data.models]
+        return {"models": models_list}
+    except Exception as e:
+        logger.error(f"Failed to fetch Ollama models: {e}")
+        # Return fallback with our default configuration model
+        return {"models": [config.OLLAMA_MODEL]}
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("server:app", host="127.0.0.1", port=8000, reload=True)

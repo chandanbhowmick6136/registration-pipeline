@@ -1,0 +1,49 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual Environments
+.venv/
+venv/
+ENV/
+env/
+
+# Node dependencies
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# SQLite databases
+*.db
+backend/pincode_cache.db
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Log files and reports
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Local outputs/temp images
+output.json
+output.csv
+backend/output.json
+backend/output.csv
+*.jpg
+*.jpeg
+*.png
+*.pdf
+
+# Editor/IDE configs
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
