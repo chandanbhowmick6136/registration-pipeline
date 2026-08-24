@@ -547,9 +547,32 @@ function App() {
               {/* Raw JSON / CSV Code view */}
               {activeTab === 'code' && (
                 <div className="code-container">
-                  <button type="button" className="btn-copy" onClick={handleCopyCode}>
-                    {copied ? 'Copied!' : 'Copy Code'}
-                  </button>
+                  <div className="code-actions" style={{ position: 'absolute', top: '12px', right: '12px', display: 'flex', gap: '8px', zIndex: 10 }}>
+                    <button 
+                      type="button" 
+                      className="btn-copy" 
+                      style={{ position: 'static' }}
+                      onClick={() => {
+                        const content = format === 'json' ? JSON.stringify(result, null, 2) : csvContent;
+                        const mime = format === 'json' ? 'application/json' : 'text/csv';
+                        const ext = format === 'json' ? 'json' : 'csv';
+                        const blob = new Blob([content], { type: mime });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `processed_${file ? file.name.split('.')[0] : 'document'}.${ext}`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                      }}
+                    >
+                      Download {format.toUpperCase()}
+                    </button>
+                    <button type="button" className="btn-copy" style={{ position: 'static' }} onClick={handleCopyCode}>
+                      {copied ? 'Copied!' : 'Copy Code'}
+                    </button>
+                  </div>
                   <pre className="code-content">
                     <code>
                       {format === 'json' ? JSON.stringify(result, null, 2) : csvContent}

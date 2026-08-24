@@ -95,25 +95,25 @@ def flatten_record(record: ProcessedRecord) -> dict:
 
     # Map details if extraction was successful
     for f in personal_fields:
-        row[f"personal_{f}"] = getattr(record.data.personal_details, f, None) if record.data else None
+      row[f] = getattr(record.data.personal_details, f, None) if record.data else None
     for f in contact_fields:
-        row[f"contact_{f}"] = getattr(record.data.contact_information, f, None) if record.data else None
+      row[f] = getattr(record.data.contact_information, f, None) if record.data else None
     for f in residential_fields:
-        row[f"residential_{f}"] = getattr(record.data.residential_information, f, None) if record.data else None
+      row[f] = getattr(record.data.residential_information, f, None) if record.data else None
     for f in id_fields:
-        row[f"id_{f}"] = getattr(record.data.khoji_id_proofs, f, None) if record.data else None
+      row[f] = getattr(record.data.khoji_id_proofs, f, None) if record.data else None
     for f in prof_fields:
-        row[f"prof_{f}"] = getattr(record.data.professional_details, f, None) if record.data else None
+      row[f] = getattr(record.data.professional_details, f, None) if record.data else None
 
     # Map address validation result
     if record.address_validation:
-        row["addr_is_valid"] = str(record.address_validation.is_address_valid)
-        row["addr_error_message"] = record.address_validation.validation_error_message or ""
-        row["addr_match_confidence"] = str(record.address_validation.address_match_confidence)
+      row["is_address_valid"] = str(record.address_validation.is_address_valid)
+      row["validation_error_message"] = record.address_validation.validation_error_message or ""
+      row["address_match_confidence"] = str(record.address_validation.address_match_confidence)
     else:
-        row["addr_is_valid"] = "False"
-        row["addr_error_message"] = "Validation did not run"
-        row["addr_match_confidence"] = "0.0"
+      row["is_address_valid"] = "False"
+      row["validation_error_message"] = "Validation did not run"
+      row["address_match_confidence"] = "0.0"
 
     return row
 
