@@ -51,6 +51,27 @@ const CopyableValue = ({ value, style }) => {
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
 
+// Helper to parse a single line of CSV correctly, taking care of quoted text containing commas
+const parseCSVLine = (text) => {
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"') {
+      inQuotes = !inQuotes;
+    } else if (char === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  result.push(current.trim());
+  return result;
+};
+
 function App() {
   const [file, setFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
@@ -419,7 +440,7 @@ function App() {
                   className={`tab-btn ${activeTab === 'code' ? 'active' : ''}`}
                   onClick={() => setActiveTab('code')}
                 >
-                  Raw {format.toUpperCase()} View
+                  {format === 'csv' ? 'Table View' : 'Raw JSON View'}
                 </button>
               </div>
 
@@ -546,38 +567,81 @@ function App() {
 
               {/* Raw JSON / CSV Code view */}
               {activeTab === 'code' && (
-                <div className="code-container">
-                  <div className="code-actions" style={{ position: 'absolute', top: '12px', right: '12px', display: 'flex', gap: '8px', zIndex: 10 }}>
-                    <button 
-                      type="button" 
-                      className="btn-copy" 
-                      style={{ position: 'static' }}
-                      onClick={() => {
-                        const content = format === 'json' ? JSON.stringify(result, null, 2) : csvContent;
-                        const mime = format === 'json' ? 'application/json' : 'text/csv';
-                        const ext = format === 'json' ? 'json' : 'csv';
-                        const blob = new Blob([content], { type: mime });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `processed_${file ? file.name.split('.')[0] : 'document'}.${ext}`;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                      }}
-                    >
-                      Download {format.toUpperCase()}
-                    </button>
-                    <button type="button" className="btn-copy" style={{ position: 'static' }} onClick={handleCopyCode}>
-                      {copied ? 'Copied!' : 'Copy Code'}
-                    </button>
+                <div className="code-container" style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div className="code-actions" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
+                    <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+                      {format === 'csv' ? 'Visualized Spreadsheet Data' : 'Raw Response Payload'}
+                    </span>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button 
+                        type="button" 
+                        className="btn-copy" 
+                        style={{ position: 'static' }}
+                        onClick={() => {
+                          const content = format === 'json' ? JSON.stringify(result, null, 2) : csvContent;
+                          const mime = format === 'json' ? 'application/json' : 'text/csv';
+                          const ext = format === 'json' ? 'json' : 'csv';
+                          const blob = new Blob([content], { type: mime });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `processed_${file ? file.name.split('.')[0] : 'document'}.${ext}`;
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          URL.revokeObjectURL(url);
+                        }}
+                      >
+                        Download {format.toUpperCase()}
+                      </button>
+                      <button type="button" className="btn-copy" style={{ position: 'static' }} onClick={handleCopyCode}>
+                        {copied ? 'Copied!' : 'Copy Code'}
+                      </button>
+                    </div>
                   </div>
-                  <pre className="code-content">
-                    <code>
-                      {format === 'json' ? JSON.stringify(result, null, 2) : csvContent}
-                    </code>
-                  </pre>
+
+                  {format === 'json' ? (
+                    <pre className="code-content" style={{ marginTop: 0 }}>
+                      <code>
+                        {JSON.stringify(result, null, 2)}
+                      </code>
+                    </pre>
+                  ) : (
+                    (() => {
+                      if (!csvContent) return <p style={{ color: 'var(--text-muted)' }}>No CSV data loaded.</p>;
+                      const lines = csvContent.trim().split('\n');
+                      if (lines.length === 0) return <p style={{ color: 'var(--text-muted)' }}>Empty CSV data.</p>;
+                      const headers = parseCSVLine(lines[0]);
+                      const rows = lines.slice(1).map(line => parseCSVLine(line)).filter(row => row.length > 0 && row.some(cell => cell !== ''));
+                      
+                      return (
+                        <div className="table-responsive-wrapper" style={{ maxHeight: '350px', overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: '6px', background: '#03050b' }}>
+                          <table className="csv-preview-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                            <thead>
+                              <tr style={{ background: 'var(--bg-secondary)', borderBottom: '2px solid var(--border-color)', position: 'sticky', top: 0, zIndex: 1 }}>
+                                {headers.map((h, i) => (
+                                  <th key={i} style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 600, whiteSpace: 'nowrap', borderRight: '1px solid var(--border-color)', color: 'var(--text-primary)' }}>
+                                    {h}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rows.map((row, rowIndex) => (
+                                <tr key={rowIndex} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', background: rowIndex % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
+                                  {row.map((cell, cellIndex) => (
+                                    <td key={cellIndex} style={{ padding: '8px 12px', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.05)' }}>
+                                      {cell}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })()
+                  )}
                 </div>
               )}
 
