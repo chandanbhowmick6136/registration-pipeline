@@ -197,13 +197,36 @@ function App() {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
         
-        // Mock a Pydantic record wrapper for visual preview if CSV text has headers & row
-        setResult({
+        // Parse CSV to extract validation status for visual banners
+        const lines = text.trim().split('\n');
+        let parsedResult = {
           file_path: file.name,
           extraction_success: true,
           processed_at: new Date().toISOString()
-        });
-        setActiveTab('code'); // Switch to CSV code display by default
+        };
+        
+        if (lines.length >= 2) {
+          const headers = parseCSVLine(lines[0]);
+          const values = parseCSVLine(lines[1]);
+          
+          const getVal = (key) => {
+            const idx = headers.indexOf(key);
+            return idx !== -1 ? values[idx] : null;
+          };
+          
+          parsedResult.address_validation = {
+            is_address_valid: getVal('is_address_valid') === 'True',
+            validation_error_message: getVal('validation_error_message') || '',
+            address_match_confidence: parseFloat(getVal('address_match_confidence') || '0')
+          };
+          
+          parsedResult.flagged_for_manual_review = getVal('flagged_for_manual_review') === 'True';
+          const reasonsStr = getVal('flagged_reasons') || '';
+          parsedResult.flagged_reasons = reasonsStr ? reasonsStr.split('; ') : [];
+        }
+        
+        setResult(parsedResult);
+        setActiveTab('code'); // Switch to CSV table view by default
       } else {
         const json = await response.json();
         setResult(json);
