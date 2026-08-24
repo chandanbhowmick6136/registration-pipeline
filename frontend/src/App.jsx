@@ -49,7 +49,10 @@ const CopyableValue = ({ value, style }) => {
   );
 };
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+const API_BASE = import.meta.env.VITE_API_URL || 
+  (typeof window !== 'undefined' && window.location.port === '5173' 
+    ? 'http://127.0.0.1:8000/api' 
+    : '/api');
 
 // Helper to parse a single line of CSV correctly, taking care of quoted text containing commas
 const parseCSVLine = (text) => {
