@@ -17,7 +17,6 @@ registration-pipeline/
 │   ├── main.py               # CLI entrypoint and concurrency runner
 │   ├── server.py             # FastAPI App server
 │   ├── requirements.txt      # Python dependencies
-│   ├── verify_pipeline.py    # Unit tests
 │   ├── pincode_cache.db      # SQLite cache (auto-created on first run)
 │   └── Dockerfile            # Backend Docker container build
 │

@@ -49,6 +49,20 @@ def get_image_bytes(file_path: str) -> bytes:
     """Reads an image file or renders the first page of a PDF, returning PNG bytes."""
     ext = os.path.splitext(file_path.lower())[1]
     if ext == ".pdf":
+        try:
+            doc = fitz.open(file_path)
+            page_count = len(doc)
+            doc.close()
+            if page_count > config.PDF_MAX_PAGES:
+                raise ValueError(
+                    f"PDF contains {page_count} pages, which exceeds the configured maximum limit of {config.PDF_MAX_PAGES} pages."
+                )
+        except Exception as e:
+            if "exceeds the configured maximum limit" in str(e):
+                raise
+            logger.error(f"Failed to inspect PDF page count: {e}")
+            raise ValueError(f"Failed to read PDF structure: {str(e)}")
+            
         img_bytes = pdf_page_to_png_bytes(file_path, page_number=0)
     elif ext in config.SUPPORTED_IMAGE_EXTENSIONS:
         with open(file_path, "rb") as f:

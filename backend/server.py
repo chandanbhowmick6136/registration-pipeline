@@ -6,7 +6,9 @@ import io
 import csv
 import logging
 from typing import Optional
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from collections import defaultdict
+import time
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
@@ -50,8 +52,27 @@ def record_to_csv_string(record: ProcessedRecord) -> str:
     writer.writerow(flat_row)
     return output.getvalue()
 
+# Simple in-memory rate limiting state
+# Key: client IP (str), Value: List of timestamps (floats) of requests
+request_history = defaultdict(list)
+
+def is_rate_limited(client_ip: str) -> bool:
+    """Checks if the client IP has exceeded the configured RPM limit."""
+    now = time.time()
+    # Keep only timestamps within the last 60 seconds
+    timestamps = [t for t in request_history[client_ip] if now - t < 60]
+    request_history[client_ip] = timestamps
+    
+    if len(timestamps) >= config.API_RATE_LIMIT_RPM:
+        return True
+    
+    # Record the new request
+    request_history[client_ip].append(now)
+    return False
+
 @app.post("/api/process")
 async def process_form(
+    request: Request,
     file: UploadFile = File(...),
     format: str = Form("json"),
     model: str = Form(config.OLLAMA_MODEL)
@@ -60,6 +81,14 @@ async def process_form(
     Uploads a form image or PDF, executes the visual pipeline, 
     and returns a JSON structure or a downloadable CSV stream.
     """
+    # Rate Limiting check
+    client_ip = request.client.host if request.client else "unknown"
+    if is_rate_limited(client_ip):
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many requests. Rate limit is {config.API_RATE_LIMIT_RPM} requests per minute."
+        )
+
     ext = os.path.splitext(file.filename.lower())[1]
     if ext not in config.SUPPORTED_EXTENSIONS:
         raise HTTPException(

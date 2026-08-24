@@ -17,3 +17,7 @@ FUZZY_MATCH_THRESHOLD = 0.70  # Threshold (0-1) below which address validation t
 # Supported Formats
 SUPPORTED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg"}
 SUPPORTED_EXTENSIONS = SUPPORTED_IMAGE_EXTENSIONS | {".pdf"}
+
+# Rate Limiting & Guardrails
+API_RATE_LIMIT_RPM = int(os.getenv("API_RATE_LIMIT_RPM", "15"))  # Max requests per minute per IP
+PDF_MAX_PAGES = int(os.getenv("PDF_MAX_PAGES", "10"))            # Max allowed pages in a PDF document
