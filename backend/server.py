@@ -133,18 +133,27 @@ async def process_form(
 
 @app.get("/api/models")
 async def list_models():
-    """Returns a list of local Ollama models and cloud Gemini models."""
-    models_list = list(config.SUPPORTED_GEMINI_MODELS)
+    """Returns a list of local Ollama models (private) and cloud Gemini models (public)."""
+    models_list = []
+    
+    # 1. Cloud models (Public)
+    for model in config.SUPPORTED_GEMINI_MODELS:
+        models_list.append({"name": model, "type": "public"})
+        
+    # 2. Local models (Private)
     try:
         # Use local client list API
         models_data = ollama.list()
-        ollama_models = [m.model for m in models_data.models]
-        models_list.extend(ollama_models)
+        for m in models_data.models:
+            # Avoid duplicating fallback if it matches
+            if not any(item["name"] == m.model for item in models_list):
+                models_list.append({"name": m.model, "type": "private"})
     except Exception as e:
         logger.error(f"Failed to fetch Ollama models: {e}")
-        # Return fallback with our default configuration model
-        if config.OLLAMA_MODEL not in models_list:
-            models_list.append(config.OLLAMA_MODEL)
+        # Fallback with our default configuration model
+        if not any(item["name"] == config.OLLAMA_MODEL for item in models_list):
+            models_list.append({"name": config.OLLAMA_MODEL, "type": "private"})
+            
     return {"models": models_list}
 
 if __name__ == "__main__":

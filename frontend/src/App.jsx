@@ -89,7 +89,7 @@ function App() {
   const [copied, setCopied] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
-  // Fetch available Ollama models from backend on mount
+  // Fetch available models from backend on mount
   useEffect(() => {
     fetch(`${API_BASE}/models`, {
       headers: {
@@ -101,14 +101,19 @@ function App() {
         if (data.models && data.models.length > 0) {
           setModels(data.models);
           // Set active model to default if present, else first available
-          if (data.models.includes('qwen2.5vl:7b')) {
+          const firstModelName = typeof data.models[0] === 'object' ? data.models[0].name : data.models[0];
+          const hasQwen = data.models.some(m => {
+            const name = typeof m === 'object' ? m.name : m;
+            return name === 'qwen2.5vl:7b';
+          });
+          if (hasQwen) {
             setModel('qwen2.5vl:7b');
           } else {
-            setModel(data.models[0]);
+            setModel(firstModelName);
           }
         }
       })
-      .catch((err) => console.warn('Failed to load Ollama models from server, using fallback.', err));
+      .catch((err) => console.warn('Failed to load models from server, using fallback.', err));
   }, []);
 
   // Cleanup object URL on file change
@@ -322,16 +327,23 @@ function App() {
           {/* Settings Panel */}
           <section className="glass-panel">
             <div className="form-group">
-              <label>Ollama Multimodal Model</label>
+              <label>OCR Vision Model</label>
               <select 
                 className="select-control" 
                 value={model} 
                 onChange={(e) => setModel(e.target.value)}
                 disabled={loading}
               >
-                {models.map((m) => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
+                {models.map((m) => {
+                  const modelName = typeof m === 'object' ? m.name : m;
+                  const isPublic = typeof m === 'object' ? m.type === 'public' : modelName.startsWith('gemini');
+                  const badge = isPublic ? '☁️ Public Cloud' : '🔒 Private Local';
+                  return (
+                    <option key={modelName} value={modelName}>
+                      {modelName} ({badge})
+                    </option>
+                  );
+                })}
               </select>
             </div>
 

@@ -120,12 +120,23 @@ def pdf_page_to_png_bytes(pdf_path: str, page_number: int = 0, dpi: int = 150) -
         raise
 
 def resize_image_bytes(image_bytes: bytes, max_dim: int = 1024) -> bytes:
-    """Resizes an image (keeping aspect ratio) so its max dimension is max_dim."""
+    """Resizes an image (keeping aspect ratio) so its max dimension is max_dim, returning JPEG bytes."""
     try:
         img = Image.open(io.BytesIO(image_bytes))
         img.thumbnail((max_dim, max_dim))
+        
+        # Convert transparent modes to RGB with white background before saving to JPEG
+        if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+            background = Image.new("RGB", img.size, (255, 255, 255))
+            if img.mode == "P":
+                img = img.convert("RGBA")
+            background.paste(img, mask=img.split()[3])
+            img = background
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+            
         out_buf = io.BytesIO()
-        img.save(out_buf, format="PNG")
+        img.save(out_buf, format="JPEG", quality=85)
         return out_buf.getvalue()
     except Exception as e:
         logger.warning(f"Failed to resize image: {e}. Using original.")
@@ -253,7 +264,7 @@ async def extract_registration_data(
             response = await client.aio.models.generate_content(
                 model=model_name,
                 contents=[
-                    types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
+                    types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
                     prompt
                 ],
                 config=types.GenerateContentConfig(
