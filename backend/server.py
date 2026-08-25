@@ -133,16 +133,19 @@ async def process_form(
 
 @app.get("/api/models")
 async def list_models():
-    """Returns a list of local Ollama models installed on the system."""
+    """Returns a list of local Ollama models and cloud Gemini models."""
+    models_list = list(config.SUPPORTED_GEMINI_MODELS)
     try:
         # Use local client list API
         models_data = ollama.list()
-        models_list = [m.model for m in models_data.models]
-        return {"models": models_list}
+        ollama_models = [m.model for m in models_data.models]
+        models_list.extend(ollama_models)
     except Exception as e:
         logger.error(f"Failed to fetch Ollama models: {e}")
         # Return fallback with our default configuration model
-        return {"models": [config.OLLAMA_MODEL]}
+        if config.OLLAMA_MODEL not in models_list:
+            models_list.append(config.OLLAMA_MODEL)
+    return {"models": models_list}
 
 if __name__ == "__main__":
     import uvicorn

@@ -3,7 +3,6 @@ import csv
 import logging
 from typing import List
 import os
-
 import config
 from models import ProcessedRecord
 
@@ -65,6 +64,8 @@ def evaluate_and_flag_record(record: ProcessedRecord) -> ProcessedRecord:
         clean_mob = "".join(filter(str.isdigit, contact.mobile_number))
         if len(clean_mob) < 10:
             reasons.append(f"Format error: Mobile number '{contact.mobile_number}' is less than 10 digits")
+
+
 
     if reasons:
         record.flagged_for_manual_review = True

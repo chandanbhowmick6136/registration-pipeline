@@ -91,7 +91,11 @@ function App() {
 
   // Fetch available Ollama models from backend on mount
   useEffect(() => {
-    fetch(`${API_BASE}/models`)
+    fetch(`${API_BASE}/models`, {
+      headers: {
+        'ngrok-skip-browser-warning': 'true'
+      }
+    })
       .then((res) => res.json())
       .then((data) => {
         if (data.models && data.models.length > 0) {
@@ -178,6 +182,9 @@ function App() {
       const response = await fetch(`${API_BASE}/process`, {
         method: 'POST',
         body: formData,
+        headers: {
+          'ngrok-skip-browser-warning': 'true'
+        }
       });
 
       if (!response.ok) {

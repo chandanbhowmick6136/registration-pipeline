@@ -12,8 +12,94 @@ from ollama import AsyncClient
 
 import config
 from models import ExtractedRegistrationData
+import unidecode
 
 logger = logging.getLogger(__name__)
+
+# Dictionary mapping common Devanagari words and their phonetic unidecode representations to English terms
+TRANSLATION_MAP = {
+    # Gender
+    "पुरुष": "Male",
+    "स्त्री": "Female",
+    "महिला": "Female",
+    "purush": "Male",
+    "strii": "Female",
+    
+    # Marital status
+    "अविवाहित": "Unmarried",
+    "विवाहित": "Married",
+    "avivaahit": "Unmarried",
+    "vivaahit": "Married",
+    
+    # Religion
+    "हिंदू": "Hindu",
+    "हिंदु": "Hindu",
+    "hinduu": "Hindu",
+    "hindu": "Hindu",
+    "मुस्लिम": "Muslim",
+    "इस्लाम": "Muslim",
+    
+    # Mother Tongue
+    "मराठी": "Marathi",
+    "हिंदी": "Hindi",
+    "mraatthii": "Marathi",
+    "hiindii": "Hindi",
+    
+    # Common boolean values
+    "होय": "Yes",
+    "नाही": "No",
+    "हाँ": "Yes",
+    "ना": "No",
+    "yes": "Yes",
+    "no": "No",
+    
+    # Profession / Job
+    "गृहिणी": "Housewife",
+    "grihinii": "Housewife",
+    "grahani": "Housewife",
+    "grihini": "Housewife",
+    "नौकरी": "Job",
+    "nokri": "Job",
+}
+
+def post_process_data(data_dict: dict) -> dict:
+    """Post-processes extracted data to translate common words and transliterate Devanagari script."""
+    def process_val(val: str, field_name: str = "") -> str:
+        if not val:
+            return val
+        val_clean = val.strip()
+        
+        # 1. Direct dictionary translation check (before transliteration)
+        if val_clean in TRANSLATION_MAP:
+            return TRANSLATION_MAP[val_clean]
+            
+        # 2. Check if string contains any Devanagari/non-ASCII characters
+        if any(ord(c) > 127 for c in val_clean):
+            # Transliterate (e.g. 'जालेनी' -> 'jaalenii')
+            trans_val = unidecode.unidecode(val_clean).strip()
+            
+            # Capitalize names/addresses for neatness
+            if field_name in ["first_name", "middle_name", "last_name", "address_line", "city", "state", "info_source_tejgyan"]:
+                trans_val = " ".join(w.capitalize() for w in trans_val.split())
+                
+            # 3. Check transliterated value in map
+            trans_lower = trans_val.lower()
+            if trans_lower in TRANSLATION_MAP:
+                return TRANSLATION_MAP[trans_lower]
+                
+            return trans_val
+            
+        return val_clean
+
+    # Iterate over the nested structure and update string values
+    for section_name in ["personal_details", "contact_information", "residential_information", "professional_details", "khoji_id_proofs"]:
+        if section_name in data_dict and isinstance(data_dict[section_name], dict):
+            sec = data_dict[section_name]
+            for k, v in sec.items():
+                if isinstance(v, str):
+                    sec[k] = process_val(v, k)
+                    
+    return data_dict
 
 def pdf_page_to_png_bytes(pdf_path: str, page_number: int = 0, dpi: int = 150) -> bytes:
     """Renders a specific page of a PDF file to PNG bytes."""
@@ -69,7 +155,7 @@ def get_image_bytes(file_path: str) -> bytes:
             img_bytes = f.read()
     else:
         raise ValueError(f"Unsupported file type: {ext}")
-    return resize_image_bytes(img_bytes, max_dim=1024)
+    return resize_image_bytes(img_bytes, max_dim=2048)
 
 
 def clean_json_string(text: str) -> str:
@@ -99,24 +185,19 @@ async def extract_registration_data(
     # 2. Formulate Prompt
     prompt = (
         "You are an expert OCR, translation, and transliteration system for registration forms.\n"
-        "The attached image contains a scanned registration form that may be handwritten in "
-        "Hindi, Marathi, or English. Your goal is to extract the details, translate and transliterate "
-        "them into English. Follow these instructions strictly:\n"
-        "1. Extract all personal names, address lines, states, and cities, transliterating Devanagari/Hindi/Marathi script "
-        "accurately to English. Names and address lines MUST be output in English. For example:\n"
-        "   - 'नाम (Name)': 'विश्वजीत' -> 'Vishwajeet', 'महादेव' -> 'Mahadev', 'बंडगर' -> 'Bandgar'\n"
-        "   - 'पता (Address)': 'मुक्ताई निवास, मेंढगुळे प्लॉट, पंचशीलनगर' -> 'Muktai Nivas, Mendhgule Plot, Panchsheel Nagar'\n"
-        "   - 'गाँव / शहर': 'सांगली' -> 'Sangli'\n"
-        "   - 'जिला': 'सांगली' -> 'Sangli'\n"
-        "   - 'राज्य': 'महाराष्ट्र' -> 'Maharashtra'\n"
-        "   - 'मातृभाषा': 'मराठी' -> 'Marathi'\n"
-        "   - 'सत्यमुख का नाम': 'संतोष माळी' -> 'Santosh Mali'\n"
-        "2. Parse birth date carefully. Under 'जन्म तारीख', the value is '12-10-2006' (Day: 12, Month: 10, Year: 2006). DO NOT confuse it with 'उम्र' (Age) which is '19'.\n"
-        "3. Translate Hindi/Marathi common words to English (e.g. 'पुरुष' -> 'Male', 'अविवाहित' -> 'Unmarried', 'हाँ' -> 'Yes', 'डिप्लोमा' -> 'Diploma').\n"
-        "4. Parse the information and map it into the JSON structure provided below. Do not invent keys. Keep field values clean. Set missing fields to null.\n"
-        "5. CRITICAL: Every single value in the returned JSON object MUST contain ONLY English characters (ASCII/Latin letters). "
-        "Absolutely no Devanagari or other non-English characters are allowed in any field value.\n"
-        "6. Respond ONLY with the raw JSON object conforming EXACTLY to the following structure:\n"
+        "The attached image is a scanned registration form handwritten in Hindi/Marathi/English.\n"
+        "Your task is to read the handwritten values in the image, translate them into English, and output them in JSON.\n\n"
+        "RULES FOR EXTRACTION:\n"
+        "1. Extract all personal names (First Name, Middle Name, Surname) and address fields from the form. "
+        "Transliterate Devanagari script phonetically into English characters (e.g. 'नालिनी' -> 'Nalini', 'प्रकाश' -> 'Prakash', 'इतोरे' -> 'Itore', 'भुसावल' -> 'Bhusawal').\n"
+        "2. Parse the birth date ('जन्म तारीख') from the form. Split it into dob_day, dob_month, and dob_year. "
+        "For example, if the birth date is '13/07/1959', then dob_day='13', dob_month='07', dob_year='1959'. Do not confuse the birth date with the age ('उम्र') field.\n"
+        "3. Translate Hindi/Marathi common terms to English. For example:\n"
+        "   - Gender: 'स्त्री' or 'महिला' -> 'Female', 'पुरुष' -> 'Male'.\n"
+        "   - Marital Status: 'विवाहिका' or 'विवाहित' -> 'Married', 'अविवाहित' -> 'Unmarried'.\n"
+        "   - Profession: 'गृहिणी' -> 'Housewife', 'नौकरी' -> 'Job'.\n"
+        "4. If a field is empty, blank, or has a line drawn through it, set its value to null or an empty string.\n"
+        "5. Output ONLY the raw JSON conforming strictly to this structure:\n"
         "{\n"
         "  \"personal_details\": {\n"
         "    \"first_name\": \"...\",\n"
@@ -155,7 +236,53 @@ async def extract_registration_data(
     # Get JSON Schema for ExtractedRegistrationData
     schema = ExtractedRegistrationData.model_json_schema()
     
-    # 3. Query Ollama AsyncClient
+    # 3. Query Cloud Gemini or Local Ollama
+    if model_name.startswith("gemini"):
+        api_key = config.GEMINI_API_KEY or os.getenv("GEMINI_API_KEY")
+        if not api_key:
+            raise ValueError(
+                "GEMINI_API_KEY is not configured. Please set the GEMINI_API_KEY environment variable in your compose or host system."
+            )
+            
+        from google import genai
+        from google.genai import types
+        
+        client = genai.Client(api_key=api_key)
+        
+        try:
+            response = await client.aio.models.generate_content(
+                model=model_name,
+                contents=[
+                    types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
+                    prompt
+                ],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=ExtractedRegistrationData,
+                    temperature=0.0
+                )
+            )
+            content = response.text
+            logger.debug(f"Gemini raw response: {content}")
+            
+            cleaned_content = clean_json_string(content)
+            data_dict = json.loads(cleaned_content)
+            
+            # Post-process data to translate and transliterate any leaked Devanagari script
+            data_dict = post_process_data(data_dict)
+            
+            # Validate and construct Pydantic model
+            extracted_data = ExtractedRegistrationData.model_validate(data_dict)
+            return extracted_data
+            
+        except json.JSONDecodeError as jde:
+            logger.error(f"Failed to decode JSON from Gemini response: {jde}")
+            raise ValueError(f"Gemini returned invalid JSON: {jde}")
+        except Exception as e:
+            logger.error(f"Error during Gemini vision extraction for {file_path}: {e}")
+            raise
+
+    # Query Ollama AsyncClient
     client = AsyncClient(host=host)
     
     try:
@@ -177,6 +304,9 @@ async def extract_registration_data(
         
         cleaned_content = clean_json_string(content)
         data_dict = json.loads(cleaned_content)
+        
+        # Post-process data to translate and transliterate any leaked Devanagari script
+        data_dict = post_process_data(data_dict)
         
         # 4. Validate and construct Pydantic model
         extracted_data = ExtractedRegistrationData.model_validate(data_dict)
